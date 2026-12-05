@@ -20,8 +20,10 @@ cp .env.example .env
 
 | Variable | Description |
 |---|---|
-| `OPENROUTER_API_KEY` | OpenRouter API key |
-| `JUDGE_MODEL` | (Optional) OpenRouter model ID used for semantic evaluation; defaults to `deepseek/deepseek-v4-flash` |
+| `OPENROUTER_API_KEY` | OpenRouter API key (every model except `openai/*`) |
+| `OPENAI_API_KEY` | OpenAI API key — required when a model or the judge is `openai/*`, which are called on OpenAI's API directly, not through OpenRouter |
+| `OPENAI_BASE_URL` | (Optional) OpenAI API base URL; defaults to `https://api.openai.com/v1` |
+| `JUDGE_MODEL` | (Optional) Model ID used for semantic evaluation; defaults to `deepseek/deepseek-v4-flash`. An `openai/*` judge is also called on OpenAI directly |
 | `INISTATE_API_TOKEN` | Inistate API token |
 | `INISTATE_API_URL` | Inistate base URL (default: `https://app02.apps.inistate.com`) |
 | `INISTATE_MCP_PATH` | Absolute path to the built Inistate MCP entry file |

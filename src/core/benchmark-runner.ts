@@ -7,6 +7,7 @@ import { MCPBridge } from "../bridges/mcp-bridge";
 import type { BenchmarkConfig, IBridge, Model, ModelRunResult, RawMcpTool, ResultFile, Scenario, ScenarioResult, TaskResult, ToolCall } from "../types";
 import { DEFAULT_JUDGE_MODEL, judge } from "./llm-judge";
 import { logger } from "./logger";
+import { isOpenAIModel, openAIBaseUrl, openAIKey, openAINativeId } from "./openai-direct";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -401,14 +402,39 @@ function extractXmlToolCalls(
   return results;
 }
 
-// ─── Local model runner (fetch → /chat/completions, bypasses OpenRouter SDK) ───
+// ─── Chat-completions runner (fetch → /chat/completions, bypasses OpenRouter SDK) ───
+// Serves local models (LOCAL_BASE_URL) and OpenAI models called on OpenAI's own API.
 type LocalMsg =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
   | { role: "tool"; tool_call_id: string; content: string };
 
-async function runTaskLocal(
-  localBaseUrl: string,
+/** Where a chat-completions run sends its requests. */
+interface ChatEndpoint {
+  kind: "local" | "openai";
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+}
+
+function localEndpoint(localBaseUrl: string, model: Model): ChatEndpoint {
+  return { kind: "local", baseUrl: localBaseUrl, apiKey: "local", modelId: process.env.LOCAL_MODEL_ID ?? model.id };
+}
+
+function openAIEndpoint(model: Model): ChatEndpoint {
+  return { kind: "openai", baseUrl: openAIBaseUrl(), apiKey: openAIKey(), modelId: openAINativeId(model.id) };
+}
+
+function chatRequestBody(endpoint: ChatEndpoint, messages: LocalMsg[], tools: unknown[]): string {
+  // OpenAI rejects OpenRouter's `transforms`, and its current models reject `max_tokens`.
+  // No output cap for OpenAI, matching the OpenRouter path (reasoning tokens count against a cap).
+  return JSON.stringify(endpoint.kind === "openai"
+    ? { model: endpoint.modelId, messages, tools, tool_choice: "auto" }
+    : { model: endpoint.modelId, messages, tools, tool_choice: "auto", max_tokens: 4096, transforms: ["usage"] });
+}
+
+async function runTaskChat(
+  endpoint: ChatEndpoint,
   model: Model,
   task: Parameters<typeof runTask>[2],
   assets: Record<string, unknown>,
@@ -442,27 +468,39 @@ async function runTaskLocal(
   let taskCost = 0;
   const maxSteps = task.maxSteps ?? 12;
 
+  const label = endpoint.kind === "openai" ? "OpenAI" : "Local model";
+
   for (let step = 0; step < maxSteps; step++) {
-    const requestBody = JSON.stringify({ model: process.env.LOCAL_MODEL_ID ?? model.id, messages, tools: openaiTools, tool_choice: "auto", max_tokens: 4096, transforms: ["usage"] });
+    const requestBody = chatRequestBody(endpoint, messages, openaiTools);
     let res: Response | undefined;
+    let rateLimitRetries = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        res = await fetch(`${localBaseUrl}/chat/completions`, {
+        res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer local" },
+          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${endpoint.apiKey}` },
           body: requestBody,
         });
-        break;
       } catch {
-        if (attempt === 2) return { skipped: true, reason: "Local model unreachable after 3 attempts" };
+        if (attempt === 2) return { skipped: true, reason: `${label} unreachable after 3 attempts` };
         await sleep(3000);
+        continue;
       }
+      // Same back-off as the OpenRouter path when rate limited.
+      if (res.status === 429 && rateLimitRetries < MAX_RETRIES) {
+        const wait = [10000, 30000, 60000][rateLimitRetries++];
+        process.stdout.write(`\n    ${warn} Rate limited. Waiting ${wait / 1000}s...`);
+        await sleep(wait);
+        attempt--;
+        continue;
+      }
+      break;
     }
-    if (!res) return { skipped: true, reason: "Local model unreachable" };
+    if (!res) return { skipped: true, reason: `${label} unreachable` };
 
     if (!res.ok) {
       const body = await res.text();
-      return { skipped: true, reason: `Local model ${res.status}: ${body.slice(0, 200)}` };
+      return { skipped: true, reason: `${label} ${res.status}: ${body.slice(0, 200)}` };
     }
 
     const data = await res.json() as {
@@ -503,6 +541,11 @@ async function runTaskLocal(
   }
 
   const latency = Date.now() - start;
+  if (endpoint.kind === "openai") {
+    // OpenAI reports tokens, not cost: price them at the model's list price (USD per million).
+    // Cached input is billed lower, so this is an upper bound.
+    taskCost = (inputTokens * model.price_in + outputTokens * model.price_out) / 1e6;
+  }
   const deterministicEvaluation = task.evaluate(
     collectedToolCalls,
     finalText,
@@ -605,8 +648,10 @@ async function runScenarioForModel(
       }
 
       const system = typeof scenario.system === "function" ? scenario.system(assets) : scenario.system;
-      const result = (model.local && localBaseUrl)
-        ? await runTaskLocal(localBaseUrl, model, task as Parameters<typeof runTask>[2], assets, rawTools, bridge, system, openRouterKey, judgeModel)
+      const result = isOpenAIModel(model.id)
+        ? await runTaskChat(openAIEndpoint(model), model, task as Parameters<typeof runTask>[2], assets, rawTools, bridge, system, openRouterKey, judgeModel)
+        : (model.local && localBaseUrl)
+        ? await runTaskChat(localEndpoint(localBaseUrl, model), model, task as Parameters<typeof runTask>[2], assets, rawTools, bridge, system, openRouterKey, judgeModel)
         : await runTask(openrouter, model, task as Parameters<typeof runTask>[2], assets, tools, system, logReasoning, openRouterKey, judgeModel);
 
       if (result.skipped) {
@@ -734,6 +779,8 @@ export async function runBenchmark(config: BenchmarkConfig): Promise<Record<stri
     scenarioWorkspaces,
   } = config;
   const localBaseUrl = process.env.LOCAL_BASE_URL;
+  // Fail before any setup runs when an OpenAI model (or judge) is chosen without a key.
+  if (models.some((m) => isOpenAIModel(m.id)) || isOpenAIModel(judgeModel)) openAIKey();
   const openrouter = new OpenRouter({
     apiKey: openRouterKey || process.env.OPENROUTER_API_KEY || "local",
   });

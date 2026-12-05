@@ -1,4 +1,5 @@
 import type { EvaluationResult, ToolCall } from "../types";
+import { isOpenAIModel, openAIBaseUrl, openAIKey, openAINativeId } from "./openai-direct";
 
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 export const DEFAULT_JUDGE_MODEL = "deepseek/deepseek-v4-flash";
@@ -33,21 +34,22 @@ ${JSON.stringify(toolCalls.map((t) => ({ name: t.name, arguments: t.arguments, r
 Model response:
 ${response}`;
 
-  const res = await fetch(OPENROUTER_CHAT_URL, {
+  // An OpenAI judge (openai/*) is called on OpenAI's API; any other judge goes through OpenRouter.
+  const direct = isOpenAIModel(judgeModel);
+  const messages = [
+    { role: "system", content: system },
+    { role: "user", content: userMsg },
+  ];
+  const res = await fetch(direct ? `${openAIBaseUrl()}/chat/completions` : OPENROUTER_CHAT_URL, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${openRouterKey}`,
+      "Authorization": `Bearer ${direct ? openAIKey() : openRouterKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model: judgeModel,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: userMsg },
-      ],
-      temperature: 0,
-      response_format: { type: "json_object" },
-    }),
+    // OpenAI's reasoning models reject any temperature but the default, so it is left out there.
+    body: JSON.stringify(direct
+      ? { model: openAINativeId(judgeModel), messages, response_format: { type: "json_object" } }
+      : { model: judgeModel, messages, temperature: 0, response_format: { type: "json_object" } }),
   });
 
   if (!res.ok) {

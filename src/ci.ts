@@ -6,8 +6,9 @@ require("dotenv").config({ path: path.join(__dirname, "../.env") });
 import { loadModels } from "./data/models";
 import { runBenchmark } from "./core/benchmark-runner";
 import { DEFAULT_JUDGE_MODEL } from "./core/llm-judge";
+import { isOpenAIModel, listOpenAIModelIds, openAINativeId } from "./core/openai-direct";
 import { writeJUnit } from "./display/junit-writer";
-import type { McpEnv, Scenario } from "./types";
+import type { McpEnv, Model, Scenario } from "./types";
 
 const DEFAULT_API_URL = "https://app02.apps.inistate.com";
 
@@ -30,6 +31,7 @@ interface CiEnv {
   runs: number;
   junitOutput: string;
   openRouterKey: string;
+  openAIKey: string;
   judgeModel: string;
   mcpPath: string;
   mcpEnv: McpEnv;
@@ -48,11 +50,18 @@ function readAndValidateEnv(): CiEnv {
   if (!rawWorkspace) errors.push("BENCH_WORKSPACE_ID is required");
 
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim() ?? "";
+  const openAIKey     = process.env.OPENAI_API_KEY?.trim() ?? "";
+  const modelIds      = (rawModels ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+  const judgeModel    = process.env.JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL;
+  // OpenAI models (openai/*) are called on OpenAI's API; everything else goes through OpenRouter.
+  const usesOpenAI     = modelIds.some(isOpenAIModel) || isOpenAIModel(judgeModel);
+  const usesOpenRouter = modelIds.some((m) => !isOpenAIModel(m)) || !isOpenAIModel(judgeModel);
   const inistateToken = (process.env.INISTATE_API_TOKEN ?? process.env.INISTATE_API_KEY ?? "").trim();
   const inistateUrl   = process.env.INISTATE_API_URL?.trim() ?? DEFAULT_API_URL;
   const mcpPath       = process.env.INISTATE_MCP_PATH?.trim() ?? getDefaultMcpPath();
 
-  if (!openRouterKey) errors.push("OPENROUTER_API_KEY is required");
+  if (usesOpenRouter && !openRouterKey) errors.push("OPENROUTER_API_KEY is required");
+  if (usesOpenAI && !openAIKey)         errors.push("OPENAI_API_KEY is required for OpenAI models (openai/*)");
   if (!inistateToken) errors.push("INISTATE_API_TOKEN is required");
 
   const runs = Number.parseInt(rawRuns, 10);
@@ -70,12 +79,13 @@ function readAndValidateEnv(): CiEnv {
 
   return {
     scenarioIds:  rawScenarios!.split(",").map((s) => s.trim()).filter(Boolean),
-    modelIds:     rawModels!.split(",").map((m) => m.trim()).filter(Boolean),
+    modelIds,
     workspaceId:  rawWorkspace!,
     runs,
     junitOutput:  process.env.BENCH_JUNIT_OUTPUT?.trim() ?? path.join(__dirname, "../results/report.xml"),
     openRouterKey,
-    judgeModel: process.env.JUDGE_MODEL?.trim() || DEFAULT_JUDGE_MODEL,
+    openAIKey,
+    judgeModel,
     mcpPath,
     mcpEnv: {
       INISTATE_API_TOKEN:    inistateToken,
@@ -108,19 +118,40 @@ async function main(): Promise<void> {
   const allModels = await loadModels(env.openRouterKey);
   console.log("done");
 
-  const unknownModels = env.modelIds.filter((id) => !allModels.some((m) => m.id === id));
+  // OpenAI ids are checked against OpenAI's own list (this also proves OPENAI_API_KEY works).
+  const usesOpenAI = env.modelIds.some(isOpenAIModel) || isOpenAIModel(env.judgeModel);
+  let openAIIds: string[] = [];
+  if (usesOpenAI) {
+    process.stdout.write("Fetching model list from OpenAI... ");
+    try {
+      openAIIds = await listOpenAIModelIds(env.openAIKey);
+    } catch (e) {
+      console.error(`
+❌ ${(e as Error).message}`);
+      process.exit(1);
+    }
+    console.log("done");
+  }
+  const isKnownModel = (id: string) =>
+    isOpenAIModel(id) ? openAIIds.includes(openAINativeId(id)) : allModels.some((m) => m.id === id);
+
+  const unknownModels = env.modelIds.filter((id) => !isKnownModel(id));
   if (unknownModels.length > 0) {
     console.error(`\n❌ Unknown model IDs: ${unknownModels.join(", ")}`);
-    console.error(`   Check available models at https://openrouter.ai/models`);
+    console.error(`   Check available models at https://openrouter.ai/models` +
+      (usesOpenAI ? ` (openai/* ids: https://platform.openai.com/docs/models)` : ""));
     process.exit(1);
   }
 
   const selectedScenarios = ALL_SCENARIOS.filter((s) => env.scenarioIds.includes(s.id));
-  const selectedModels    = allModels.filter((m) => env.modelIds.includes(m.id));
+  // An OpenAI model missing from OpenRouter's catalogue still runs, priced at 0.
+  const selectedModels: Model[] = env.modelIds.map((id) =>
+    allModels.find((m) => m.id === id) ?? { id, name: id, price_in: 0, price_out: 0 }
+  );
   const usesSemanticJudge = selectedScenarios.some((scenario) =>
     scenario.tasks.some((task) => Boolean(task.semanticCriteria))
   );
-  if (usesSemanticJudge && !allModels.some((model) => model.id === env.judgeModel)) {
+  if (usesSemanticJudge && !isKnownModel(env.judgeModel)) {
     console.error(`\n❌ Unknown judge model ID: ${env.judgeModel}`);
     process.exit(1);
   }

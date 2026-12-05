@@ -198,6 +198,8 @@ Supported providers: `anthropic`, `openai`, `xai`, `deepseek`, `qwen`, `moonshot
 
 Local models (served via `mlx_lm`) are also supported — set `local: true` in `models.ts` and configure `LOCAL_BASE_URL`.
 
+OpenAI models (`openai/*`) are called on OpenAI's own API, not through OpenRouter (`src/core/openai-direct.ts`). The `openai/` prefix is dropped for OpenAI's model id (`openai/gpt-6.2-sol` → `gpt-6.2-sol`), they need `OPENAI_API_KEY`, and they run through the same chat-completions loop as local models (`runTaskChat`). CI checks their ids against OpenAI's `/models`. OpenAI reports tokens but not cost, so cost is tokens × the OpenRouter list price (an upper bound: cached input is billed lower). An `openai/*` judge is routed the same way.
+
 ### 4. MCP Bridge
 
 `mcp-bridge.ts` handles:
@@ -237,9 +239,9 @@ Local models (served via `mlx_lm`) are also supported — set `local: true` in `
 | --- | --- |
 | Accuracy | `evaluate()` per task returns `success: true/false` |
 | Verify | `verify()` per task calls real API post-agent to confirm state |
-| Input tokens | Fetched per-generation from OpenRouter API |
-| Output tokens | Fetched per-generation from OpenRouter API |
-| Cost | Fetched per-generation from OpenRouter API |
+| Input tokens | Fetched per-generation from OpenRouter API (`openai/*`: from OpenAI's response) |
+| Output tokens | Fetched per-generation from OpenRouter API (`openai/*`: from OpenAI's response) |
+| Cost | Fetched per-generation from OpenRouter API (`openai/*`: tokens × list price) |
 | Hallucination | `evaluate()` returns `hallucinated: true/false` |
 | Latency | `Date.now()` before/after `callModel()` |
 
@@ -292,6 +294,7 @@ Token format: `uuid:secret` (e.g. `f600005f-f0e8-4d65-91dd-c95fd29c6eb2:TOKEN`) 
 npm install
 
 export OPENROUTER_API_KEY=your_openrouter_key
+export OPENAI_API_KEY=your_openai_key   # only for openai/* models
 export INISTATE_API_TOKEN=your_inistate_token
 export INISTATE_API_URL=https://app02.apps.inistate.com
 export INISTATE_MCP_PATH=/Users/yourname/Documents/inistate-mcp/build/index.js
