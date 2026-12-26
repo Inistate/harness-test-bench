@@ -93,7 +93,7 @@ async function ensureModules(bridge: IBridge, assets: LoanAssets): Promise<void>
   let applicantModule = findModuleByName(modules, "Applicant");
   if (!applicantModule) {
     await bridge.callTool("validate_design", { schema: applicantSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...applicantSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...applicantSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     applicantModule = findModuleByName(modules, "Applicant");
   }
@@ -102,7 +102,7 @@ async function ensureModules(bridge: IBridge, assets: LoanAssets): Promise<void>
   let loanModule = findModuleByName(modules, "LoanApplication");
   if (!loanModule) {
     await bridge.callTool("validate_design", { schema: loanSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...loanSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...loanSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     loanModule = findModuleByName(modules, "LoanApplication");
   }

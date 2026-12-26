@@ -156,7 +156,7 @@ Be concise. Use the minimum tools needed to complete each task.`,
         };
         let techModule = findModuleByName(existingModules, "Technician");
         if (!techModule) {
-          await bridge.callTool("create_module", { workspaceId, ...technicianSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...technicianSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           techModule = findModuleByName(existingModules, "Technician");
         }
@@ -189,7 +189,7 @@ Be concise. Use the minimum tools needed to complete each task.`,
         };
         let issueModule = findModuleByName(existingModules, "Issue");
         if (!issueModule) {
-          await bridge.callTool("create_module", { workspaceId, ...issueSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...issueSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           issueModule = findModuleByName(existingModules, "Issue");
         }

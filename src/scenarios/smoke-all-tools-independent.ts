@@ -8,6 +8,7 @@
 
 import { ApiBridge } from "../bridges/api-bridge";
 import type { IBridge, Scenario, ToolCall } from "../types";
+import { AI } from "./scenario-helpers";
 
 const PDF_NAME = "crm_integration_brief.pdf";
 
@@ -122,7 +123,7 @@ async function ensureClientProjectsModule(bridge: IBridge, assets: ProjectManage
   await bridge.callTool("switch_mode", { mode: "configure" });
   const { name, ...schemaFields } = CLIENT_PROJECTS_SCHEMA;
   await deleteAllModulesMatching(bridge, assets, name);
-  const createResult = await bridge.callTool("create_module", { name, workspaceId: assets.workspaceId, ...schemaFields }) as Record<string, unknown>;
+  const createResult = await bridge.callTool("create_module", { ai: AI, name, workspaceId: assets.workspaceId, ...schemaFields }) as Record<string, unknown>;
   if (hasError(createResult)) throw new Error(`ensureClientProjectsModule: create_module failed — ${JSON.stringify(createResult)}`);
   console.log(`\n    → Created "${name}" module (task prerequisite)`);
   await bridge.callTool("switch_mode", { mode: "runtime" });

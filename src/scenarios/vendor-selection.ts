@@ -202,7 +202,7 @@ async function ensureModules(bridge: IBridge, assets: VendorAssets): Promise<voi
   let vendorModule = findModuleByName(modules, "Vendor");
   if (!vendorModule) {
     await bridge.callTool("validate_design", { schema: vendorSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...vendorSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...vendorSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     vendorModule = findModuleByName(modules, "Vendor");
   }
@@ -211,7 +211,7 @@ async function ensureModules(bridge: IBridge, assets: VendorAssets): Promise<voi
   let prModule = findModuleByName(modules, "PurchaseRequest");
   if (!prModule) {
     await bridge.callTool("validate_design", { schema: prSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...prSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...prSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     prModule = findModuleByName(modules, "PurchaseRequest");
   }
@@ -220,7 +220,7 @@ async function ensureModules(bridge: IBridge, assets: VendorAssets): Promise<voi
   let quoteModule = findModuleByName(modules, "VendorQuote");
   if (!quoteModule) {
     await bridge.callTool("validate_design", { schema: quoteSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...quoteSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...quoteSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     quoteModule = findModuleByName(modules, "VendorQuote");
   }

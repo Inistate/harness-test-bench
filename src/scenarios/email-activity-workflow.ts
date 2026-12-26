@@ -995,7 +995,7 @@ async function ensureModules(
           `${moduleName} schema validation failed: ${JSON.stringify(validation).slice(0, 400)}`,
         );
       }
-      const creation = await bridge.callTool("create_module", {
+      const creation = await bridge.callTool("create_module", { ai: AI,
         workspaceId: assets.workspaceId,
         ...schema,
       });
@@ -1041,7 +1041,7 @@ async function ensureModules(
           `${EMAIL_MODULE} schema validation failed: ${JSON.stringify(validation).slice(0, 400)}`,
         );
       }
-      const update = await bridge.callTool("update_module", {
+      const update = await bridge.callTool("update_module", { ai: AI,
         id: emailModuleId,
         workspaceId: assets.workspaceId,
         ...emailSchema,
@@ -1065,7 +1065,7 @@ async function ensureModules(
         `${EMAIL_MODULE} schema validation failed: ${JSON.stringify(validation).slice(0, 400)}`,
       );
     }
-    const creation = await bridge.callTool("create_module", {
+    const creation = await bridge.callTool("create_module", { ai: AI,
       workspaceId: assets.workspaceId,
       ...emailSchema,
     });

@@ -91,7 +91,7 @@ async function ensureModules(bridge: IBridge, assets: InventoryAssets): Promise<
   let productModule = findModuleByName(modules, "Product");
   if (!productModule) {
     await bridge.callTool("validate_design", { schema: productSchema, mode: "create" });
-    await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...productSchema });
+    await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...productSchema });
     modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
     productModule = findModuleByName(modules, "Product");
   }
@@ -102,7 +102,7 @@ async function ensureModules(bridge: IBridge, assets: InventoryAssets): Promise<
     if (!mod) {
       const schema = inventorySchema(name);
       await bridge.callTool("validate_design", { schema, mode: "create" });
-      await bridge.callTool("create_module", { workspaceId: assets.workspaceId, ...schema });
+      await bridge.callTool("create_module", { ai: AI, workspaceId: assets.workspaceId, ...schema });
       modules = await bridge.callTool("list_modules", { workspaceId: assets.workspaceId });
       mod = findModuleByName(modules, name);
     }

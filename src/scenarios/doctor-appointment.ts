@@ -210,7 +210,7 @@ async function ensureModules(
   let createPatientModuleResult: unknown;
   if (!patientModule) {
     await bridge.callTool("validate_design", { schema: patientSchema, mode: "create" });
-    createPatientModuleResult = await bridge.callTool("create_module", {
+    createPatientModuleResult = await bridge.callTool("create_module", { ai: AI,
       workspaceId: assets.workspaceId,
       ...patientSchema,
     });
@@ -234,7 +234,7 @@ async function ensureModules(
   let createAppointmentModuleResult: unknown;
   if (!appointmentModule) {
     await bridge.callTool("validate_design", { schema: appointmentSchema, mode: "create" });
-    createAppointmentModuleResult = await bridge.callTool("create_module", {
+    createAppointmentModuleResult = await bridge.callTool("create_module", { ai: AI,
       workspaceId: assets.workspaceId,
       ...appointmentSchema,
     });

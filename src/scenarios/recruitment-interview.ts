@@ -149,7 +149,7 @@ Be concise. Use the minimum tools needed to complete each task.`,
         let interviewerModule = findModuleByName(existingModules, "Interviewer");
         if (!interviewerModule) {
           await bridge.callTool("validate_design", { schema: interviewerSchema, mode: "create" });
-          await bridge.callTool("create_module", { workspaceId, ...interviewerSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...interviewerSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           interviewerModule = findModuleByName(existingModules, "Interviewer");
         }
@@ -187,7 +187,7 @@ Be concise. Use the minimum tools needed to complete each task.`,
         let candidateModule = findModuleByName(existingModules, "Candidate");
         if (!candidateModule) {
           await bridge.callTool("validate_design", { schema: candidateSchema, mode: "create" });
-          await bridge.callTool("create_module", { workspaceId, ...candidateSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...candidateSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           candidateModule = findModuleByName(existingModules, "Candidate");
         }
@@ -222,7 +222,7 @@ Be concise. Use the minimum tools needed to complete each task.`,
         let interviewModule = findModuleByName(existingModules, "Interview");
         if (!interviewModule) {
           await bridge.callTool("validate_design", { schema: interviewSchema, mode: "create" });
-          await bridge.callTool("create_module", { workspaceId, ...interviewSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...interviewSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           interviewModule = findModuleByName(existingModules, "Interview");
         }

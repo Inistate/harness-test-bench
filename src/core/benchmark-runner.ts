@@ -794,8 +794,10 @@ export async function runBenchmark(config: BenchmarkConfig): Promise<Record<stri
 
     allResults[scenario.id] = { scenario: scenario.name, models: {} };
 
+    const workspaceId = scenarioWorkspaces[scenario.id] ?? "";
     process.stdout.write("Connecting to Inistate MCP... ");
-    const mcpBridge = new MCPBridge(mcpPath, mcpEnv as unknown as Record<string, string>);
+    // The MCP keeps no workspace between calls: a call that names none uses INISTATE_WORKSPACE_ID.
+    const mcpBridge = new MCPBridge(mcpPath, { ...mcpEnv, INISTATE_WORKSPACE_ID: workspaceId });
     let tools: Tool[];
     try {
       tools = await mcpBridge.connect();
@@ -804,8 +806,6 @@ export async function runBenchmark(config: BenchmarkConfig): Promise<Record<stri
       console.log(`${cross} Failed: ${(e as Error).message}`);
       continue;
     }
-
-    const workspaceId = scenarioWorkspaces[scenario.id] ?? "";
 
     for (let m = 0; m < models.length; m++) {
       const model = models[m];

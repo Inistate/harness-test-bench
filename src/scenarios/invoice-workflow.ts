@@ -16,6 +16,7 @@
 
 import { ApiBridge } from "../bridges/api-bridge";
 import type { IBridge, Scenario } from "../types";
+import { AI } from "./scenario-helpers";
 
 // ─── Asset type ───────────────────────────────────────────────────────────────
 interface InvoiceAssets {
@@ -143,7 +144,7 @@ Use the tools to complete the given task. Be concise and efficient.`,
         let clientModule = findModuleByName(existingModules, "Client");
         if (!clientModule) {
           await bridge.callTool("validate_design", { schema: clientSchema, mode: "create" });
-          await bridge.callTool("create_module", { workspaceId, ...clientSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...clientSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           clientModule = findModuleByName(existingModules, "Client");
         }
@@ -196,7 +197,7 @@ Use the tools to complete the given task. Be concise and efficient.`,
         let invoiceModule = findModuleByName(existingModules, "Invoice");
         if (!invoiceModule) {
           await bridge.callTool("validate_design", { schema: invoiceSchema, mode: "create" });
-          await bridge.callTool("create_module", { workspaceId, ...invoiceSchema });
+          await bridge.callTool("create_module", { ai: AI, workspaceId, ...invoiceSchema });
           existingModules = await bridge.callTool("list_modules", { workspaceId });
           invoiceModule = findModuleByName(existingModules, "Invoice");
         }
