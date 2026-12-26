@@ -8,6 +8,8 @@ import type { BenchmarkConfig, IBridge, Model, ModelRunResult, RawMcpTool, Resul
 import { DEFAULT_JUDGE_MODEL, judge } from "./llm-judge";
 import { logger } from "./logger";
 import { isOpenAIModel, openAIBaseUrl, openAIKey, openAINativeId } from "./openai-direct";
+import { readResponse, responsesRequestBody, responsesTools } from "./openai-responses";
+import type { ResponsesResult } from "./openai-responses";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -402,14 +404,14 @@ function extractXmlToolCalls(
   return results;
 }
 
-// ─── Chat-completions runner (fetch → /chat/completions, bypasses OpenRouter SDK) ───
-// Serves local models (LOCAL_BASE_URL) and OpenAI models called on OpenAI's own API.
+// ─── Direct runner (fetch, bypasses OpenRouter SDK) ───
+// Serves local models (LOCAL_BASE_URL, /chat/completions) and OpenAI models on OpenAI's own API (/responses).
 type LocalMsg =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
   | { role: "tool"; tool_call_id: string; content: string };
 
-/** Where a chat-completions run sends its requests. */
+/** Where a direct run sends its requests. */
 interface ChatEndpoint {
   kind: "local" | "openai";
   baseUrl: string;
@@ -426,11 +428,25 @@ function openAIEndpoint(model: Model): ChatEndpoint {
 }
 
 function chatRequestBody(endpoint: ChatEndpoint, messages: LocalMsg[], tools: unknown[]): string {
-  // OpenAI rejects OpenRouter's `transforms`, and its current models reject `max_tokens`.
-  // No output cap for OpenAI, matching the OpenRouter path (reasoning tokens count against a cap).
-  return JSON.stringify(endpoint.kind === "openai"
-    ? { model: endpoint.modelId, messages, tools, tool_choice: "auto" }
-    : { model: endpoint.modelId, messages, tools, tool_choice: "auto", max_tokens: 4096, transforms: ["usage"] });
+  return JSON.stringify({ model: endpoint.modelId, messages, tools, tool_choice: "auto", max_tokens: 4096, transforms: ["usage"] });
+}
+
+/** Run one tool call the model made, and record it for the evaluation. */
+async function callBridgeTool(
+  bridge: IBridge,
+  tc: { function: { name: string; arguments: string } },
+  collected: ToolCall[],
+): Promise<unknown> {
+  let result: unknown;
+  let parsedArgs: Record<string, unknown> = {};
+  try { parsedArgs = JSON.parse(tc.function.arguments) as Record<string, unknown>; } catch { /* keep empty */ }
+  try {
+    result = await bridge.callTool(tc.function.name, parsedArgs);
+  } catch (e) {
+    result = { error: (e as Error).message };
+  }
+  collected.push({ name: tc.function.name, arguments: parsedArgs, result });
+  return result;
 }
 
 async function runTaskChat(
@@ -461,6 +477,9 @@ async function runTaskChat(
     { role: "system", content: system },
     { role: "user",   content: prompt },
   ];
+  // OpenAI's conversation: the prompt, then each response's own items and the tool results.
+  const responsesInput: unknown[] = [{ role: "user", content: prompt }];
+  const openAITools = endpoint.kind === "openai" ? responsesTools(rawTools) : [];
 
   let finalText = "";
   let inputTokens = 0;
@@ -471,12 +490,14 @@ async function runTaskChat(
   const label = endpoint.kind === "openai" ? "OpenAI" : "Local model";
 
   for (let step = 0; step < maxSteps; step++) {
-    const requestBody = chatRequestBody(endpoint, messages, openaiTools);
+    const requestBody = endpoint.kind === "openai"
+      ? responsesRequestBody(endpoint.modelId, system, responsesInput, openAITools)
+      : chatRequestBody(endpoint, messages, openaiTools);
     let res: Response | undefined;
     let rateLimitRetries = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
+        res = await fetch(`${endpoint.baseUrl}/${endpoint.kind === "openai" ? "responses" : "chat/completions"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": `Bearer ${endpoint.apiKey}` },
           body: requestBody,
@@ -500,7 +521,28 @@ async function runTaskChat(
 
     if (!res.ok) {
       const body = await res.text();
-      return { skipped: true, reason: `${label} ${res.status}: ${body.slice(0, 200)}` };
+      return { skipped: true, reason: `${label} ${res.status}: ${body.slice(0, 600)}` };
+    }
+
+    if (endpoint.kind === "openai") {
+      const response = await res.json() as ResponsesResult;
+      inputTokens  += response.usage?.input_tokens  ?? 0;
+      outputTokens += response.usage?.output_tokens ?? 0;
+      if (response.status && response.status !== "completed") {
+        const why = response.error?.message ?? response.incomplete_details?.reason ?? "no reason given";
+        return { skipped: true, reason: `${label} response ${response.status}: ${why}` };
+      }
+      const { text, toolCalls } = readResponse(response);
+      if (toolCalls.length === 0) {
+        finalText = text.trim();
+        break;
+      }
+      responsesInput.push(...(response.output ?? []));
+      for (const tc of toolCalls) {
+        const result = await callBridgeTool(bridge, tc, collectedToolCalls);
+        responsesInput.push({ type: "function_call_output", call_id: tc.id, output: JSON.stringify(result) });
+      }
+      continue;
     }
 
     const data = await res.json() as {
@@ -527,15 +569,7 @@ async function runTaskChat(
     messages.push({ role: "assistant", content: msg.content ?? null, tool_calls: activeCalls });
 
     for (const tc of activeCalls) {
-      let result: unknown;
-      let parsedArgs: Record<string, unknown> = {};
-      try { parsedArgs = JSON.parse(tc.function.arguments) as Record<string, unknown>; } catch { /* keep empty */ }
-      try {
-        result = await bridge.callTool(tc.function.name, parsedArgs);
-      } catch (e) {
-        result = { error: (e as Error).message };
-      }
-      collectedToolCalls.push({ name: tc.function.name, arguments: parsedArgs, result });
+      const result = await callBridgeTool(bridge, tc, collectedToolCalls);
       messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(result) });
     }
   }
