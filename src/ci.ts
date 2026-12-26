@@ -7,6 +7,7 @@ import { loadModels } from "./data/models";
 import { runBenchmark } from "./core/benchmark-runner";
 import { DEFAULT_JUDGE_MODEL } from "./core/llm-judge";
 import { isOpenAIModel, listOpenAIModelIds, openAINativeId } from "./core/openai-direct";
+import { allPassed } from "./core/ci-verdict";
 import { writeJUnit } from "./display/junit-writer";
 import type { McpEnv, Model, Scenario } from "./types";
 
@@ -179,13 +180,7 @@ async function main(): Promise<void> {
   writeJUnit(results, selectedModels, selectedScenarios, env.junitOutput);
   console.log(`\nJUnit results → ${env.junitOutput}`);
 
-  const anyFailed = Object.values(results).some((sr) =>
-    Object.values(sr.models).some((runs) =>
-      runs.some((r) => !r.skipped && r.score < r.total)
-    )
-  );
-
-  process.exit(anyFailed ? 1 : 0);
+  process.exit(allPassed(results, selectedModels) ? 0 : 1);
 }
 
 main().catch((e: Error) => {

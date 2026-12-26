@@ -76,26 +76,25 @@ Default: `results/report.xml`. Overridable via `BENCH_JUNIT_OUTPUT` env var.
 |---|---|
 | `<testsuite name>` | Scenario name (e.g. `"Appointment Booking"`) |
 | `<testsuite tests>` | Total task × model combinations |
-| `<testsuite failures>` | Count of failed (non-skipped) task results |
+| `<testsuite failures>` | Count of failed task results, skipped ones included |
 | `<testsuite time>` | Sum of `latency_ms / 1000` across all tasks |
 | `<testcase name>` | `[model name] task name` e.g. `"[claude-sonnet-4-6] End-to-End Booking"` |
 | `<testcase classname>` | Scenario ID (e.g. `appointment_booking`) |
 | `<testcase time>` | `latency_ms / 1000` |
-| `<failure message>` | Issues joined by `"; "` — present when `success === false` |
-| `<skipped/>` | Present when task was skipped |
+| `<failure message>` | Issues joined by `"; "` — present when `success === false`; `Skipped: <reason>` when a task, a run or a whole model was skipped |
 
 ### Example output
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
-  <testsuite name="Appointment Booking" tests="4" failures="1" skipped="0" time="24.6">
+  <testsuite name="Appointment Booking" tests="4" failures="2" skipped="0" time="24.6">
     <testcase name="[claude-sonnet-4-6] End-to-End Booking" classname="appointment_booking" time="12.3"/>
     <testcase name="[claude-sonnet-4-6] Implicit Conflict Detection" classname="appointment_booking" time="12.3">
       <failure message="Wrong slot: expected Sun 2026-06-28 13:30; got [{&quot;Time&quot;:&quot;13:00&quot;}]"/>
     </testcase>
-    <testcase name="[gpt-4o] End-to-End Booking" classname="appointment_booking" time="0">
-      <skipped/>
+    <testcase name="[gpt-4o] (did not run)" classname="appointment_booking" time="0">
+      <failure message="Skipped: OpenAI 401: invalid key"/>
     </testcase>
   </testsuite>
 </testsuites>
